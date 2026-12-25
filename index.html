@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="sr-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Žele kula</title>
+<meta name="claude:search" content="Opuštajuća igra skakanja na srpskom: žele-novčić sam poskakuje uz kulu, a igrač ga prstom vodi levo i desno da skuplja novčiće i dragulje. Deset nivoa i dvesta spratova, bez gubljenja, prigušene večernje boje. Vertikalna platformska igra u duhu starih igara penjanja uz toranj, jelly jumper.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#2f3b4a;--ink:#f1ebdf;--honey:#ecd3a0}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 17px/1.4 "Baloo 2",system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+.hud{position:fixed;top:0;left:0;right:0;max-width:480px;margin:auto;padding:12px 18px;display:flex;align-items:center;gap:12px;pointer-events:none}
+.hud div{flex:1}
+.hud b{font-size:26px;font-weight:800;line-height:1;color:var(--honey)}
+.hud small{font-size:14px;display:block}
+.hud button{pointer-events:auto;height:44px;padding:0 14px;border-radius:22px;border:1px solid #a5aeb0;background:#3b4a58;font-size:14px}
+.card{position:fixed;inset:0;display:grid;place-items:end center;padding:20px 20px 9vh;background:#222d3966}
+.card[hidden]{display:none}
+.card section{width:min(100%,370px);text-align:center;background:#3b4a58;border:1px solid #98a3a8;border-radius:28px;padding:24px 22px;box-shadow:0 12px 40px #18212b66}
+.card h1{margin:0 0 8px;font-size:40px;line-height:1.05;font-weight:800;color:var(--honey)}
+.card p{margin:0 0 18px;white-space:pre-line}
+.card button{min-height:54px;padding:0 36px;border:0;border-radius:27px;background:var(--honey);color:#43361d;font-weight:700;font-size:20px}
+.card #new{display:block;margin:10px auto 0;min-height:44px;background:none;color:var(--ink);font-size:16px;text-decoration:underline}
+.card #new[hidden]{display:none}
+</style>
+<canvas id="c" aria-label="Kula: vodi žele-novčić prstom ili strelicama levo i desno"></canvas>
+<div class="hud"><div><b id="money">0 €</b><small id="fl">Prizemlje</small></div><button id="snd" aria-pressed="true">Zvuk: da</button></div>
+<div class="card" id="card"><section>
+<h1 id="ttl">Žele kula</h1>
+<p id="txt">Žele sam skače, ti ga samo prstom vodiš levo i desno.
+Ako padne, balončić ga vrati gore. Bez žurbe.</p>
+<button id="go">Skači</button>
+<button id="new" hidden>Ispočetka</button>
+</section></div>
+<script>
+{
+const $=i=>document.getElementById(i),cv=$('c'),g=cv.getContext('2d'),F='"Baloo 2",system-ui,sans-serif';
+const GAP=88,GR=600,JV=425,SV=690,TOP=200;
+// nebo gore, nebo dole, zid, ploča
+const ZONE=[['#2f3b4a','#6d7f86','#566873','#a9b99f'],['#3a3c52','#857f91','#625f77','#c4a9ae'],['#31474c','#7f9a92','#55706f','#d3c199'],['#463f4d','#a18d8c','#74656f','#a9bcc4'],['#2c3850','#74839c','#526079','#d8c8a4'],['#3b4438','#97a083','#66705c','#d9c6a0'],['#4a3a40','#ad8f86','#7b6261','#b7c4b0'],['#2b4250','#8aa3a8','#547180','#dcb9a6'],['#3d3550','#8f86a6','#645a7c','#b9c9c2'],['#4a4238','#b8a585','#7c6e5b','#a8bcc0']],
+ NAME=['Zeleno veče','Lavanda','Jezero','Ružin sumrak','Mesečina','Maslinjak','Kakao','Morski vetar','San','Zlatni vrh'];
+let W,H,D,PW,OX,R=25,on=false,last=0,money=0,best=0,floor=0,peak=0,done=false,cam=0,tx=null,keys={},sound=true,ac,fx=[],P=[],lift=null,toast=null,zoneMix=0,mag=0;
+const J={x:.5,y:-R,vx:0,vy:0,s:0,sv:0,t:0,happy:0};
+try{best=+localStorage.getItem('zele-kula-best')||0}catch(e){}
+function size(){const old=PW;D=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*D;cv.height=H*D;PW=Math.min(W,460);OX=(W-PW)/2;if(old)J.x*=PW/old;else J.x=PW/2}
+addEventListener('resize',size);size();
+const rnd=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.random()*a.length|0];
+function gen(i){
+ if(i===0)return{u:.5,w:1,c:[],k:'base'};
+ const big=i%20===0,k=big?'big':i>4&&Math.random()<.13?'spring':i>80&&Math.random()<.2?'cloud':i>12&&Math.random()<.22?'move':'norm';
+ const pr=P[i-1],w=big?.86:rnd(.34,.42)-Math.min(.07,i*.0007);
+ let u=big?.5:pr.u+rnd(.14,.36)*(Math.random()<.5?-1:1);
+ const m=w/2+.07;if(u<m)u=Math.min(1-m,pr.u+rnd(.14,.3));if(u>1-m)u=Math.max(m,pr.u-rnd(.14,.3));
+ const c=[],n=big?5:pick([1,2,2,3]);
+ for(let j=0;j<n;j++)c.push({dx:(j-(n-1)/2)*(big?.15:.1),v:5,k:'coin'});
+ if(!big&&Math.random()<.14)c.splice(0,c.length,{dx:0,v:25,k:'gem'});
+ if(!big&&i>25&&(i===27||Math.random()<.05))c.splice(0,c.length,{dx:0,v:0,k:'mag'});
+ if(k==='spring')c.splice(0,c.length,...[1,2,3].map(q=>({dx:0,v:5,k:'coin',up:q*75})));
+ return{u,w,c,k,ph:Math.random()*6}}
+function reset(f=0){P=[];for(let i=0;i<f+30;i++)P.push(gen(i));floor=peak=f;mag=0;J.x=px(P[f],0);J.y=-f*GAP-R;J.vy=0;J.vx=0;cam=J.y-H*.6;lift=null;zoneMix=f/20}
+const px=(p,t)=>(p.u+(p.k==='move'?Math.sin(t*.7+p.ph)*.06:0))*PW;
+function beep(f,d,v,to){if(!sound||!ac)return;const o=ac.createOscillator(),a=ac.createGain(),t=ac.currentTime;o.frequency.setValueAtTime(f,t);if(to)o.frequency.exponentialRampToValueAtTime(to,t+d*.6);a.gain.setValueAtTime(.0001,t);a.gain.linearRampToValueAtTime(v,t+.015);a.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(a).connect(ac.destination);o.start();o.stop(t+d)}
+function wake(){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume().catch(()=>{})}catch(e){}}
+const chord=a=>a.forEach((f,i)=>setTimeout(()=>beep(f,1,.05),i*160));
+function save(){try{localStorage.setItem('zele-kula-igra',JSON.stringify({peak,money}))}catch(e){}}
+function hud(){$('money').textContent=money+' €';$('fl').textContent=(peak>=TOP?'Iznad vrha':'Nivo '+(Math.floor(peak/20)+1)+' od 10')+', sprat '+peak}
+cv.addEventListener('pointerdown',e=>{tx=e.clientX-OX;try{cv.setPointerCapture(e.pointerId)}catch(_){}});
+cv.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'||e.pressure>0||e.buttons)tx=e.clientX-OX});
+addEventListener('pointerup',()=>{wake()});
+addEventListener('keydown',e=>{if(/^Arrow(Left|Right)$/.test(e.key)){keys[e.key]=1;tx=null}});
+addEventListener('keyup',e=>{delete keys[e.key]});
+let next=()=>{};
+$('go').onclick=()=>{wake();next();next=()=>{};$('card').hidden=true;$('new').hidden=true;on=true;tx=null;hud()};
+$('new').onclick=()=>{money=0;done=false;reset();save();$('go').click()};
+$('snd').onclick=()=>{sound=!sound;$('snd').textContent='Zvuk: '+(sound?'da':'ne');$('snd').setAttribute('aria-pressed',sound)};
+function land(i,t){
+ const p=P[i];J.y=-i*GAP-R;J.vy=-(p.k==='spring'?SV:JV);J.sv=-7;p.hit=1;floor=i;if(p.k==='cloud'&&!p.gone)p.gone=4;
+ beep(p.k==='spring'?220:pick([165,185,196]),.4,.07,p.k==='spring'?440:250);
+ if(i>peak){const jump=i-peak;peak=i;
+  if(jump>1){const b=jump*5;money+=b;fx.push({t:'preskok +'+b+' €',x:J.x,y:J.y-34,l:1.6})}
+  if(peak>best){best=peak;try{localStorage.setItem('zele-kula-best',best)}catch(e){}}
+  if(Math.floor(i/20)>Math.floor((i-jump)/20)){const z=Math.floor(i/20);toast={t:z<10?'Nivo '+(z+1):'Sprat '+z*20,n:NAME[z%10],l:3};chord([262,330,392])}
+  if(peak>=TOP&&!done){done=true;on=false;$('ttl').textContent='Stigla si na vrh!';$('txt').textContent='Svih deset nivoa, dvesta spratova i '+money+' €.\nKula ide i dalje ako ti se skače.';$('go').textContent='Još malo';$('card').hidden=false;chord([262,330,392,523])}
+  save();hud()}}
+function step(dt,t){
+ while(P.length<peak+30)P.push(gen(P.length));
+ if(lift){lift.a+=dt/1.5;const a=Math.min(1,lift.a),e=a*a*(3-2*a),p=P[lift.i];J.x=lift.x+(px(p,t)-lift.x)*e;J.y=lift.y+(-lift.i*GAP-R-46-lift.y)*e;if(a>=1){lift=null;J.vy=0;J.vx=0}return}
+ let want=0;if(keys.ArrowLeft)want=-230;else if(keys.ArrowRight)want=230;else if(tx!=null)want=Math.max(-290,Math.min(290,(tx-J.x)*5));
+ J.vx+=(want-J.vx)*Math.min(1,dt*8);J.x+=J.vx*dt;
+ if(J.x<R+6){J.x=R+6;J.vx=0}if(J.x>PW-R-6){J.x=PW-R-6;J.vx=0}
+ const oy=J.y;J.vy=Math.min(430,J.vy+GR*dt);J.y+=J.vy*dt;
+ if(J.vy>0){const a=Math.ceil(-(J.y+R)/GAP),b=Math.floor(-(oy+R)/GAP+1e-6);
+  for(let i=b;i>=Math.max(0,a);i--){const p=P[i];if(p&&!(p.gone>0&&p.gone<3)&&Math.abs(J.x-px(p,t))<p.w*PW/2+R*.55){land(i,t);break}}}
+ if(mag>0)mag-=dt;
+ for(const p of P)if(p.gone>0)p.gone=Math.max(0,p.gone-dt);
+ const n=Math.round(-J.y/GAP);
+ for(let i=Math.max(0,n-4);i<=n+1;i++){const p=P[i];if(p)for(const c of p.c)if(!c.got){let cx=px(p,t)+c.dx*PW+(c.ox||0),cy=-i*GAP-24-(c.up||0)+(c.oy||0);const ds=Math.hypot(J.x-cx,J.y-cy);
+  if(mag>0&&c.k!=='mag'&&ds<170&&ds>1){const m=Math.min(ds,330*dt),ax=(J.x-cx)/ds*m,ay=(J.y-cy)/ds*m;c.ox=(c.ox||0)+ax;c.oy=(c.oy||0)+ay;cx+=ax;cy+=ay}
+  if(Math.hypot(cx-J.x,cy-J.y)<R+19){c.got=1;money+=c.v;if(c.k==='mag')mag=9;J.happy=1;J.sv+=2.5;hud();beep(c.k==='gem'?523:pick([440,494,587,659]),.6,.045);fx.push({t:c.k==='mag'?'magnet!':'+'+c.v,x:cx,y:cy-10,l:1.1});for(let q=0;q<5;q++)fx.push({x:cx,y:cy,vx:rnd(-40,40),vy:rnd(-50,10),l:.9,r:rnd(2,4)})}}}
+ if(J.y-R>cam+H+30){const i=Math.max(0,Math.min(peak,Math.round(-(cam+H*.62)/GAP)));lift={a:0,i,x:J.x,y:J.y};beep(330,1,.05,494)}}
+function rr(x,y,w,h,r){r=Math.min(r,w/2,h/2);g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath()}
+const hex=(c,i)=>parseInt(c.substr(1+i*2,2),16),mix=(a,b,m)=>'rgb('+[0,1,2].map(i=>Math.round(hex(a,i)+(hex(b,i)-hex(a,i))*m)).join()+')';
+function coin(x,y,t){const s=Math.abs(Math.cos(t*1.6+x*.02))*.65+.35;g.fillStyle='#a98f60';g.beginPath();g.ellipse(x,y+2,11*s,11,0,0,7);g.fill();g.fillStyle='#e2c88f';g.beginPath();g.ellipse(x,y,11*s,11,0,0,7);g.fill();g.strokeStyle='#f3e5c3';g.lineWidth=1.5;g.beginPath();g.ellipse(x,y,7*s,7,0,0,7);g.stroke()}
+function gem(x,y){const q=(c,a)=>{g.fillStyle=c;g.beginPath();a.forEach(([i,j],n)=>n?g.lineTo(x+i,y+j):g.moveTo(x+i,y+j));g.fill()};q('#9fc0c4',[[-13,-4],[-7,-12],[7,-12],[13,-4],[0,13]]);q('#c9dedd',[[-13,-4],[-7,-12],[7,-12],[13,-4]]);q('#83a8ae',[[5,-4],[13,-4],[0,13]])}
+function magnet(x,y){g.lineCap='butt';g.lineWidth=8;g.strokeStyle='#c98f8f';g.beginPath();g.moveTo(x-9,y+10);g.lineTo(x-9,y-1);g.arc(x,y-1,9,Math.PI,0);g.lineTo(x+9,y+10);g.stroke();g.fillStyle='#f1ebdf';g.fillRect(x-13,y+6,8,6);g.fillRect(x+5,y+6,8,6)}
+function jelly(t){
+ if(mag>0){g.strokeStyle='#f3dfae';for(let i=0;i<2;i++){const q=1-(t*.6+i/2)%1;g.globalAlpha=Math.min(1,mag)*.5*(1-q);g.lineWidth=2;g.beginPath();g.arc(J.x,J.y,R+q*70,0,7);g.stroke()}g.globalAlpha=1}
+ const sy=1+J.s*.3,sx=1/sy,x=J.x,y=J.y+R*(1-sy);
+ if(lift){g.fillStyle='#ffffff1f';g.strokeStyle='#f1ebdfaa';g.lineWidth=2;g.beginPath();g.arc(x,J.y,R+15,0,7);g.fill();g.stroke();g.beginPath();g.arc(x,J.y,R+8,3.6,4.4);g.stroke()}
+ g.save();g.translate(x,y);g.rotate(J.vx*.0007);g.scale(sx,sy);
+ const N=22,pt=[];for(let i=0;i<N;i++){const a=i/N*Math.PI*2,r=R*(1+Math.sin(a*3+t*5)*.025*(1+Math.abs(J.s)*3)+Math.sin(a*2-t*4)*.02);pt.push([Math.cos(a)*r*1.06,Math.sin(a)*r])}
+ g.beginPath();for(let i=0;i<=N;i++){const a=pt[i%N],b=pt[(i+1)%N],m=[(a[0]+b[0])/2,(a[1]+b[1])/2];i?g.quadraticCurveTo(a[0],a[1],m[0],m[1]):g.moveTo(m[0],m[1])}g.closePath();
+ const q=g.createRadialGradient(-7,-9,3,0,2,R*1.15);q.addColorStop(0,'#fbeac2f5');q.addColorStop(.6,'#e8c47de0');q.addColorStop(1,'#c99a58e6');
+ g.shadowColor='#1b242e55';g.shadowBlur=12;g.fillStyle=q;g.fill();g.shadowBlur=0;g.strokeStyle='#f8e6bd';g.lineWidth=2;g.stroke();
+ g.strokeStyle='#b98a4c88';g.lineWidth=2;g.beginPath();g.ellipse(0,0,R*.78,R*.74,0,0,7);g.stroke();
+ g.fillStyle='#b98a4c77';g.font='800 27px '+F;g.textAlign='center';g.textBaseline='middle';g.fillText('€',0,2);
+ const lx=Math.max(-3,Math.min(3,J.vx*.015)),ly=J.vy<0?-2:1.5;g.fillStyle='#4b3a22';
+ for(const e of[-8,8]){g.beginPath();g.ellipse(e+lx,-4+ly,2.9,3.8,0,0,7);g.fill()}
+ g.fillStyle='#fff';for(const e of[-8,8]){g.beginPath();g.arc(e+lx+1,-5.5+ly,1.2,0,7);g.fill()}
+ g.fillStyle='#d6907f88';for(const e of[-14,14]){g.beginPath();g.ellipse(e+lx*.5,3+ly,3.6,2.3,0,0,7);g.fill()}
+ g.strokeStyle='#4b3a22';g.lineWidth=2;g.lineCap='round';g.beginPath();g.arc(lx,2+ly,J.happy>0?5.5:4,.25,Math.PI-.25);g.stroke();
+ g.fillStyle='#ffffffb0';g.beginPath();g.ellipse(-11,-15,6,3,-.6,0,7);g.fill();g.restore()}
+function frame(ms){
+ const t=ms/1000,dt=Math.min(.04,t-last);last=t;
+ if(on)step(dt,t);else if($('ttl').textContent==='Žele kula'){J.vy+=GR*dt;J.y+=J.vy*dt;const f=-floor*GAP-R;if(J.y>f){J.y=f;J.vy=-300;J.sv=-6}}
+ J.sv+=(-J.s*130-J.sv*7)*dt;J.s+=J.sv*dt;J.s=Math.max(-1,Math.min(1,J.s));if(J.happy>0)J.happy-=dt*1.5;
+ const goal=Math.min(J.y-H*.46,cam);if(on)cam+=(goal-cam)*Math.min(1,dt*3.2);
+ zoneMix+=(Math.min(peak,1e4)/20-zoneMix)*Math.min(1,dt*.8);
+ const zi=Math.floor(zoneMix),zf=Math.max(0,(zoneMix-zi-.75)*4),A=ZONE[zi%10],B=ZONE[(zi+1)%10],C=A.map((c,i)=>mix(c,B[i],zf));
+ g.setTransform(D,0,0,D,0,0);
+ const gr=g.createLinearGradient(0,0,0,H);gr.addColorStop(0,C[0]);gr.addColorStop(1,C[1]);g.fillStyle=gr;g.fillRect(0,0,W,H);
+ g.fillStyle='#ece3cc';g.beginPath();g.arc(W*.74,H*.24,34,0,7);g.fill();
+ g.fillStyle='#ffffff1c';for(let i=0;i<7;i++){const y=((i*173-cam*.22)%(H+160)+H+160)%(H+160)-80,x=(i*139+t*4)%(W+220)-110;g.beginPath();for(const[a,b,r]of[[0,0,30],[30,6,24],[-30,7,22],[8,-14,22]]){g.moveTo(x+a+r,y+b);g.arc(x+a,y+b,r,0,7)}g.fill()}
+ g.save();g.translate(OX,-cam);
+ // zidovi kule
+ const y0=Math.floor(cam/30)*30;for(let y=y0;y<cam+H+30;y+=30){const o=(y/30)%2?11:7;g.fillStyle=C[2];rr(-6,y+1,6+o,28,4);g.fill();rr(PW-o,y+1,o+6,28,4);g.fill()}
+ const lo=Math.max(0,Math.floor(-(cam+H)/GAP)-1),hi=Math.min(P.length-1,Math.ceil(-cam/GAP)+1);
+ for(let i=lo;i<=hi;i++){const p=P[i],y=-i*GAP,x=px(p,t),w=p.w*PW;if(p.hit>0)p.hit=Math.max(0,p.hit-dt*2.2);const d=Math.sin((p.hit||0)*Math.PI)*7;
+  if(p.k==='base'){g.fillStyle=C[2];g.fillRect(-W,y,W*3,H);g.fillStyle=C[3];g.fillRect(-W,y,W*3,12);continue}
+  if(p.k==='cloud'){const a=p.gone>0?(p.gone>3?p.gone-3:p.gone<.6?1-p.gone/.6:.0):1;g.globalAlpha=.12+.78*a;g.fillStyle='#f1ede4';g.beginPath();for(let q=0;q<5;q++){const X=x-w/2+w*(q+.5)/5,r=q%2?15:12;g.moveTo(X+r,y+d+9);g.arc(X,y+d+9,r,0,7)}g.rect(x-w/2+8,y+d+4,w-16,14);g.fill();g.globalAlpha=1}
+  else{g.fillStyle='#1c263033';rr(x-w/2,y+d+5,w,17,9);g.fill();
+  g.fillStyle=p.k==='spring'?'#cf9c9d':C[3];rr(x-w/2,y+d,w,17,9);g.fill();g.fillStyle='#ffffff45';rr(x-w/2+8,y+d+3,w-16,4,2);g.fill()}
+  if(p.k==='spring'){g.strokeStyle='#8f6266';g.lineWidth=2.5;g.lineCap='round';for(const e of[-14,0,14]){g.beginPath();g.moveTo(x+e-4,y+d+13);g.lineTo(x+e,y+d+9);g.lineTo(x+e+4,y+d+13);g.stroke()}}
+  if(i%10===0){g.fillStyle='#33404c';rr(x-19,y+d+11,38,22,7);g.fill();g.fillStyle='#f1ebdf';g.font='700 14px '+F;g.textAlign='center';g.textBaseline='middle';g.fillText(i,x,y+d+23)}
+  p.c.forEach((c,n)=>{if(!c.got){const cx=x+c.dx*PW+(c.ox||0),cy=y-24-(c.up||0)+(c.oy||0)+Math.sin(t*1.8+n+i)*2.5;c.k==='mag'?magnet(cx,cy):c.k==='gem'?gem(cx,cy):coin(cx,cy,t)}})}
+ jelly(t);
+ for(const p of fx){p.l-=dt;g.globalAlpha=Math.max(0,Math.min(1,p.l*1.6));if(p.t){p.y-=26*dt;g.fillStyle='#fbf3df';g.font='800 20px '+F;g.textAlign='center';g.textBaseline='middle';g.fillText(p.t,Math.max(70,Math.min(PW-70,p.x)),p.y)}else{p.x+=p.vx*dt;p.y+=p.vy*dt;g.fillStyle='#f0dcae';g.beginPath();g.arc(p.x,p.y,p.r,0,7);g.fill()}}
+ g.globalAlpha=1;fx=fx.filter(p=>p.l>0);g.restore();
+ if(toast){toast.l-=dt;g.globalAlpha=Math.max(0,Math.min(1,toast.l));g.fillStyle='#fbf3df';g.font='800 44px '+F;g.textAlign='center';g.fillText(toast.t,W/2,H*.22);g.font='700 22px '+F;g.fillText(toast.n,W/2,H*.22+36);g.globalAlpha=1;if(toast.l<=0)toast=null}
+ requestAnimationFrame(frame)}
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>({peak,money,done}));
+function start(d){
+ if(!(d&&d.peak>0))try{d=JSON.parse(localStorage.getItem('zele-kula-igra'))}catch(e){}
+ const f=d&&Number.isInteger(d.peak)&&d.peak>0?d.peak:0;reset(f);
+ if(f){money=+d.money||0;done=f>=TOP;$('go').textContent='Nastavi';$('new').hidden=false}
+ hud();requestAnimationFrame(frame)}
+if(hot?.ready)hot.ready(start);else start(hot?.data);
+}
+</script>
+</body>
+</html>
